@@ -1,0 +1,9 @@
+{
+  "representacion": "hog_lbp",
+  "lr": 0.1,
+  "epocas": 400,
+  "lambda": 10.0,
+  "semilla": 42,
+  "ponderar": true,
+  "K": 7
+}

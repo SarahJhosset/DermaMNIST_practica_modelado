@@ -1,0 +1,7 @@
+﻿real_a_predicha,casos,porcentaje_clase_real
+5 Nevus melanocítico -> 4 Melanoma,159,0.1185682326621924
+5 Nevus melanocítico -> 2 Queratosis benigna,103,0.07680835197613721
+5 Nevus melanocítico -> 6 Lesión vascular,88,0.06562266964951528
+5 Nevus melanocítico -> 1 Carcinoma basocelular,57,0.042505592841163314
+2 Queratosis benigna -> 1 Carcinoma basocelular,55,0.25
+4 Melanoma -> 5 Nevus melanocítico,50,0.2242152466367713

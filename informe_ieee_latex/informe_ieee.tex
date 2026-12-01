@@ -1,0 +1,341 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{url}
+\usepackage{cite}
+\usepackage{float}
+\usepackage{balance}
+\graphicspath{{figuras/}}
+\hyphenation{DermaMNIST melanocítico dermatofibroma}
+
+\begin{document}
+
+\title{Regresión Logística Uno vs. Resto desde Cero Aplicada a DermaMNIST}
+
+\author{
+\IEEEauthorblockN{Sarah Jhosset Cazorla Vega, Ruben Gabriel Cordero Martinez,\\
+Luciana Leaño Guerrero y Alejandro Machaca Villena}
+\IEEEauthorblockA{Asignatura: Modelado y Simulación de Sistemas\\
+Profesor: Victor Rodriguez Estevez\\
+Fecha de entrega: 1 de diciembre de 2026}
+}
+
+\maketitle
+
+\begin{abstract}
+La clasificación automática de lesiones cutáneas es difícil por el parecido visual entre clases y por el fuerte desbalance de los datos. En este trabajo se implementó desde cero, solo con NumPy, un clasificador Uno vs. Resto (OvR) formado por siete regresiones logísticas con función sigmoide, entropía cruzada binaria ponderada por clase y regularización L2, entrenadas con descenso de gradiente por lotes. Sobre DermaMNIST, con imágenes de $28\times28$ convertidas a escala de grises, se compararon cuatro representaciones: píxeles crudos, histogramas LBP uniformes, HOG y la concatenación HOG + LBP. En validación, HOG + LBP obtuvo el mayor F1 macro (0.258, frente a 0.238 de LBP y 0.224 de HOG). Tras ajustar la tasa de aprendizaje, el número de épocas y $\lambda$, la configuración final ($\alpha=0.1$, 400 épocas, $\lambda=10$) alcanzó en prueba una exactitud de 0.527, un F1 macro de 0.249 y una exactitud balanceada de 0.275. El modelo reconoce bien el nevus melanocítico (F1 = 0.74), pero falla en las clases minoritarias y confunde con frecuencia nevus y melanoma. Combinar textura y bordes mejora el resultado, aunque un modelo lineal sobre imágenes en grises de baja resolución tiene un techo claro.
+\end{abstract}
+
+\begin{IEEEkeywords}
+DermaMNIST, regresión logística, Uno vs. Resto, HOG, LBP.
+\end{IEEEkeywords}
+
+\section{Introducción}
+La clasificación automática de lesiones cutáneas es un problema relevante debido a la similitud visual entre lesiones benignas y malignas. En particular, la confusión entre nevus melanocítico y melanoma puede tener consecuencias clínicas importantes. Aunque los modelos de aprendizaje profundo han logrado buenos resultados en visión médica, los clasificadores lineales ofrecen una alternativa sencilla e interpretable para estudiar cómo la representación de las imágenes influye en la clasificación.
+
+Este trabajo compara cuatro representaciones de DermaMNIST: píxeles crudos, patrones binarios locales (LBP), histogramas de gradientes orientados (HOG) y la combinación HOG + LBP. Se implementó desde cero un clasificador de regresión logística Uno vs. Resto (OvR), utilizando NumPy. La contribución principal consiste en evaluar estas representaciones bajo el mismo algoritmo y analizar su desempeño frente al desbalance de clases.
+
+\section{Trabajos relacionados}
+HOG y LBP son descriptores clásicos utilizados para representar estructura y textura en imágenes [3], [4]. La estrategia Uno vs. Resto permite extender clasificadores binarios a problemas multiclase mediante un modelo independiente por categoría. DermaMNIST, basado en HAM10000, constituye un benchmark para clasificación de imágenes dermatológicas [1], [2].
+
+\section{Metodología}
+\subsection{Dataset y preprocesamiento}
+Se utilizó DermaMNIST, compuesto por 10\,015 imágenes RGB de $28\times28$ píxeles distribuidas en siete clases. Se emplearon las particiones oficiales: 7007 imágenes de entrenamiento, 1003 de validación y 2005 de prueba. Las imágenes se convirtieron a escala de grises mediante el promedio de los canales RGB y se normalizaron a [0, 1]. Posteriormente, cada representación se estandarizó utilizando la media y desviación estándar del entrenamiento, y se añadió un intercepto.
+
+El dataset está desbalanceado. Se usaron todas las muestras de entrenamiento y se ponderó cada clasificador binario con pesos balanceados,
+\begin{equation}
+w_{+}=\frac{m}{2n_{+}},\qquad
+w_{-}=\frac{m}{2n_{-}},
+\end{equation}
+donde $m$ es el número total de muestras y $n_{+}$, $n_{-}$ el número de positivas y negativas. Así se evita descartar datos de las clases mayoritarias y se compensa el sesgo hacia ellas. La razón entre la clase mayor y la menor es de 58.7 (4693 imágenes de nevus melanocítico frente a 80 de dermatofibroma).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{p2_img9.png}
+\caption{Una imagen por clase, en color (arriba) y en escala de grises (abajo).}
+\label{fig:clases}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=.88\linewidth]{p2_img11.png}
+\caption{Distribución de clases en el conjunto de entrenamiento.}
+\label{fig:distribucion}
+\end{figure}
+
+\begin{table}[!t]
+\caption{Distribución de clases por conjunto}
+\label{tab:distribucion}
+\centering
+\footnotesize
+\begin{tabular}{lrrrr}
+\toprule
+Clase & Entr. & \% & Val. & Prueba\\
+\midrule
+Queratosis actínica & 228 & 3.3 & 33 & 66\\
+Carcinoma basocelular & 359 & 5.1 & 52 & 103\\
+Queratosis benigna & 769 & 11.0 & 110 & 220\\
+Dermatofibroma & 80 & 1.1 & 12 & 23\\
+Melanoma & 779 & 11.1 & 111 & 223\\
+Nevus melanocítico & 4693 & 67.0 & 671 & 1341\\
+Lesión vascular & 99 & 1.4 & 14 & 29\\
+\midrule
+Total & 7007 & 100 & 1003 & 2005\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Extracción de características}
+Todos los extractores se implementaron desde cero con NumPy.
+
+\textit{Píxeles crudos:} vector aplanado de $28\times28=784$ valores.
+
+\textit{LBP uniforme:} se usó radio 1 y 8 vecinos recorridos en sentido horario, empezando arriba a la izquierda. Para cada uno de los $26\times26$ píxeles interiores, cada vecino aporta un bit (1 si su valor es mayor o igual al del centro) y el vecino $p$ aporta $2^p$, lo que da un código de 8 bits. Los 58 patrones con a lo sumo dos transiciones circulares se conservan y el resto se agrupa en una categoría ``no uniforme'', para un total de 59 bins. Se calculó un histograma por cada región de una cuadrícula de $2\times2$ (13$\times$13 códigos por región), normalizado para que sume 1. La dimensión resultante es $4\times59=236$.
+
+\textit{HOG:} los gradientes se calcularon con diferencias centrales (bordes en cero) y de ellos se obtuvieron magnitud y orientación en $[0,\pi)$. Cada píxel vota con su magnitud en uno de 9 bins de 20 grados dentro de celdas de $7\times7$ píxeles ($4\times4=16$ celdas). Los histogramas se normalizan con L2 por bloques de $2\times2$ celdas con paso de una celda (9 bloques), lo que da $9\times36=324$ características.
+
+\textit{HOG + LBP:} concatenación de ambos vectores: $324+236=560$ características.
+
+\begin{table}[!t]
+\caption{Dimensión de cada representación (sin el intercepto)}
+\label{tab:dimensiones}
+\centering
+\begin{tabular}{lc}
+\toprule
+Representación & Dimensión\\
+\midrule
+Píxeles & $28\times28=784$\\
+LBP & 236\\
+HOG & 324\\
+HOG + LBP & 560\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Clasificador}
+Para cada clase $k$ se entrena un clasificador binario de regresión logística con la función sigmoide
+\begin{equation}
+\sigma(z)=\frac{1}{1+e^{-z}},\qquad
+h_{\theta}(x)=\sigma(\theta^{T}x),
+\end{equation}
+donde $z$ se recorta a $[-500,500]$ para evitar desbordamientos. El costo es la entropía cruzada binaria ponderada con regularización L2, sin penalizar el intercepto $\theta_0$:
+\begin{equation}
+\begin{split}
+J(\theta)={}&-\frac{1}{m}\sum_i w_i
+[y_i\log h_i+(1-y_i)\log(1-h_i)]\\
+&+\frac{\lambda}{2m}\sum_{j\geq1}\theta_j^2.
+\end{split}
+\end{equation}
+Su gradiente es
+\begin{equation}
+\nabla J(\theta)=\frac{1}{m}X^T(w\odot(h-y))+
+\frac{\lambda}{m}\theta,
+\end{equation}
+con la componente del intercepto en cero.
+
+El entrenamiento usa descenso de gradiente por lotes con $\theta$ inicial en cero, por lo que los resultados son idénticos entre ejecuciones (semilla fija 42). En el esquema OvR, para la clase $k$ las etiquetas son 1 si la muestra pertenece a $k$ y 0 en caso contrario. En la predicción, a cada muestra se le asigna la clase cuyo clasificador devuelve la probabilidad más alta:
+\begin{equation}
+\hat{y}=\arg\max_k h_{\theta^{(k)}}(x).
+\end{equation}
+La implementación del gradiente se verificó con una comprobación numérica (diferencias finitas).
+
+\subsection{Hiperparámetros y criterio de selección}
+El criterio principal de selección fue el F1 macro de validación, con la exactitud balanceada como primer desempate. El F1 macro asigna la misma importancia a cada clase, mientras que la exactitud global puede estar dominada por el nevus melanocítico. Se mantuvieron fijos la semilla 42, las particiones oficiales, la inicialización en cero y los pesos balanceados de cada clasificador binario.
+
+Primero se compararon píxeles, LBP, HOG y HOG + LBP con $\alpha=0.01$, 500 épocas y $\lambda=0.1$. Después, solo con la representación ganadora, se probaron $\alpha\in\{0.001,0.01,0.1\}$, evaluando cada 50 épocas hasta 3000. La tasa y el número de épocas se eligieron por el mayor F1 macro observado. Finalmente se comparó $\lambda\in\{0.1,10,100,1000\}$ con la tasa y época seleccionadas. Este ajuste fue secuencial; no se evaluó el producto completo de todas las combinaciones.
+
+Las curvas de costo se utilizaron para observar el comportamiento del entrenamiento. La elección de la época respondió al rendimiento en validación, sin fijar una tolerancia que garantice la convergencia de todos los clasificadores. El conjunto de prueba no intervino en estas decisiones.
+
+\subsection{Métricas}
+Todas las métricas se implementaron desde cero a partir de la matriz de confusión $M$ de $7\times7$ (filas: clase real; columnas: clase predicha). La exactitud es $\mathrm{tr}(M)/N$. Para cada clase:
+\begin{equation}
+P_k=\frac{TP_k}{TP_k+FP_k},\quad
+R_k=\frac{TP_k}{TP_k+FN_k},
+\end{equation}
+\begin{equation}
+F1_k=\frac{2P_kR_k}{P_k+R_k},
+\end{equation}
+con valor 0 cuando el denominador es 0. Se reportan promedios macro (media simple entre clases) y ponderado (por soporte). La exactitud balanceada es la media de las exhaustividades por clase.
+
+\section{Resultados}
+\subsection{Comparación de representaciones}
+\begin{table}[!t]
+\caption{Métricas en validación por representación ($\alpha=0.01$, 500 épocas, $\lambda=0.1$)}
+\label{tab:representaciones}
+\centering
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+Representación & Exactitud & F1 macro & Exactitud bal.\\
+\midrule
+Píxeles & 0.403 & 0.233 & 0.307\\
+LBP & 0.458 & 0.238 & 0.323\\
+HOG & 0.424 & 0.224 & 0.301\\
+HOG + LBP & 0.486 & 0.258 & 0.343\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+HOG + LBP obtuvo el mejor desempeño en validación, con F1 macro de 0.258, exactitud de 0.486 y exactitud balanceada de 0.343. LBP superó a los píxeles crudos y a HOG en F1 macro, mientras que HOG + LBP mejoró las tres métricas. Por ello, se seleccionó la combinación para el ajuste de hiperparámetros.
+
+\subsection{Efecto de los hiperparámetros}
+Los experimentos siguientes usan HOG + LBP y métricas de validación.
+
+\begin{table}[!t]
+\caption{Efecto de la tasa de aprendizaje (HOG + LBP, 500 épocas, $\lambda=0.1$)}
+\label{tab:alpha}
+\centering
+\begin{tabular}{cccc}
+\toprule
+$\alpha$ & Exactitud & F1 macro & Exactitud bal.\\
+\midrule
+0.001 & 0.413 & 0.212 & 0.317\\
+0.01 & 0.486 & 0.258 & 0.343\\
+0.1 & 0.535 & 0.267 & 0.308\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Con 500 épocas, $\alpha=0.1$ obtuvo el mayor F1 macro (0.267). Las tres tasas de aprendizaje redujeron el costo medio durante el entrenamiento, aunque a diferentes velocidades. Sin embargo, la disminución del costo no garantiza una mejor generalización.
+
+Con $\alpha=0.1$ y $\lambda=0.1$, el mayor F1 macro de validación observado fue 0.2729 en la época 400; a las 3000 épocas fue aproximadamente 0.260. En ese intervalo, el F1 macro de entrenamiento aumentó de 0.463 a 0.538. La separación entre ambas curvas es compatible con sobreajuste y respalda seleccionar 400 épocas. Esta elección corresponde al máximo observado en los puntos evaluados; no implica que todos los clasificadores hayan convergido.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{p4_img22.png}
+\caption{Curvas de costo y F1 macro durante el entrenamiento. La línea punteada marca las 400 épocas elegidas.}
+\label{fig:curvas}
+\end{figure}
+
+\begin{table}[!t]
+\caption{Efecto de la regularización L2 (HOG + LBP, $\alpha=0.1$, 400 épocas)}
+\label{tab:lambda}
+\centering
+\begin{tabular}{cccc}
+\toprule
+$\lambda$ & Exactitud & F1 macro & Exactitud bal.\\
+\midrule
+0.1 & 0.5364 & 0.2729 & 0.3204\\
+10 & 0.5364 & 0.2730 & 0.3204\\
+100 & 0.5414 & 0.2692 & 0.3140\\
+1000 & 0.5434 & 0.2599 & 0.2964\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+$\lambda=0.1$ y $\lambda=10$ produjeron resultados prácticamente iguales. Con $\lambda=10$ se obtuvo el mayor F1 macro (0.2730), por una diferencia inferior a 0.0001. Esa diferencia mínima no demuestra una mejora estadísticamente significativa. Los valores 100 y 1000 redujeron el F1 macro y la exactitud balanceada, aunque aumentaron ligeramente la exactitud global.
+
+Frente a la comparación inicial de HOG + LBP, el ajuste elevó el F1 macro de aproximadamente 0.258 a 0.273, pero redujo la exactitud balanceada de 0.343 a 0.320. La selección prioriza F1 macro y no supone una mejora de todas las métricas. La configuración final seleccionada fue HOG + LBP, $\alpha=0.1$, 400 épocas, $\lambda=10$, semilla 42 y pesos balanceados. Esta configuración quedó fijada antes de la evaluación independiente en prueba.
+
+\subsection{Evaluación final en prueba}
+El modelo obtuvo una exactitud de 52.67\,\% y un F1 macro de 0.2490 en prueba. Frente a validación, la exactitud disminuyó 0.97 puntos porcentuales y el F1 macro 2.40 puntos porcentuales. Además, la diferencia entre F1 macro y F1 ponderado evidencia un rendimiento desigual entre las siete clases.
+
+\begin{table}[!t]
+\caption{Comparación de métricas por conjunto}
+\label{tab:conjuntos}
+\centering
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+Conjunto & Exactitud & F1 macro & F1 ponderado & Exactitud bal.\\
+\midrule
+Entrenamiento & 0.5364 & 0.4676 & 0.6496 & 0.6401\\
+Validación & 0.5364 & 0.2730 & 0.5883 & 0.3204\\
+Prueba & 0.5267 & 0.2490 & 0.5757 & 0.2751\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!t]
+\caption{Precisión, exhaustividad y F1 por clase en prueba}
+\label{tab:clases}
+\centering
+\scriptsize
+\begin{tabular}{lrrrr}
+\toprule
+Clase & Prec. & Exhaust. & F1 & Soporte\\
+\midrule
+Queratosis actínica & 0.150 & 0.242 & 0.185 & 66\\
+Carcinoma basocelular & 0.158 & 0.282 & 0.202 & 103\\
+Queratosis benigna & 0.201 & 0.218 & 0.209 & 220\\
+Dermatofibroma & 0.020 & 0.043 & 0.028 & 23\\
+Melanoma & 0.295 & 0.426 & 0.349 & 223\\
+Nevus melanocítico & 0.876 & 0.645 & 0.743 & 1341\\
+Lesión vascular & 0.017 & 0.069 & 0.028 & 29\\
+Promedio macro & 0.245 & 0.275 & 0.249 & 2005\\
+Promedio ponderado & 0.654 & 0.527 & 0.576 & 2005\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+El nevus melanocítico presentó la mayor exhaustividad (0.645), mientras que dermatofibroma obtuvo la menor (0.043). Esto evidencia que el modelo reconoce mejor algunas categorías que otras, por lo que la exactitud global no representa por sí sola su rendimiento en todas las clases.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=.92\linewidth]{p5_img28.png}
+\caption{Matriz de confusión del clasificador HOG + LBP en el conjunto de prueba. Las filas representan las clases reales y las columnas las predicciones.}
+\label{fig:matriz}
+\end{figure}
+
+La confusión más frecuente fue la de nevus melanocítico clasificado como melanoma, con 159 casos. La matriz permite identificar los errores entre categorías y complementa las métricas generales de evaluación.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=.92\linewidth]{p5_img29.png}
+\caption{Matriz de confusión normalizada por clase real en el conjunto de prueba. La diagonal corresponde a la exhaustividad.}
+\label{fig:matriznorm}
+\end{figure}
+
+La matriz normalizada permite comparar los errores entre clases sin depender de su cantidad de muestras. Se observa una variación importante en las proporciones de aciertos y errores. En particular, el nevus melanocítico concentra 1056 aciertos y presenta sus principales confusiones hacia melanoma (159 casos) y queratosis benigna (103 casos).
+
+\subsection{Análisis de errores}
+Las confusiones más frecuentes fueron nevus melanocítico clasificado como melanoma (159 casos, 11.9\,\% de su clase), nevus clasificado como queratosis benigna (103 casos, 7.7\,\%) y queratosis benigna clasificada como carcinoma basocelular (55 casos, 25.0\,\%). También se identificaron 50 melanomas clasificados como nevus (22.4\,\%).
+
+Estas confusiones pueden relacionarse con la similitud de patrones de color, textura y forma presentes en las imágenes de baja resolución. En particular, nevus y melanoma comparten características visuales de lesiones pigmentadas, mientras que otras categorías pueden presentar patrones de textura o bordes difíciles de distinguir mediante las características extraídas.
+
+El desbalance de clases también influye en los resultados: el nevus melanocítico representa el 66.9\,\% de las imágenes de prueba. Por ello, una parte de sus muestras se distribuye entre las predicciones de otras categorías. Por ejemplo, 88 de las 116 predicciones de lesión vascular correspondían realmente a nevus melanocítico. Esto contribuye a explicar la baja precisión obtenida en algunas clases.
+
+\section{Discusión}
+\subsection{Representaciones de características}
+La combinación HOG + LBP fue la mejor en validación (Tabla \ref{tab:representaciones}), con un F1 macro de 0.258, por delante de LBP (0.238), los píxeles crudos (0.233) y HOG (0.224). Las dos representaciones miden cosas distintas: LBP resume la textura local, como el granulado o el retículo pigmentado, sin importar en qué parte de la imagen aparece, y HOG describe la dirección y la fuerza de los bordes en cada zona, es decir, el contorno y la forma de la lesión. Al concatenarlas, el modelo lineal puede usar las dos pistas a la vez, y eso explica que la combinación supere a cada una por separado. Los píxeles crudos quedaron atrás porque un clasificador lineal sobre 784 intensidades depende de la posición exacta de la lesión y de la iluminación: un desplazamiento de pocos píxeles cambia por completo el vector de entrada.
+
+Contra lo que suele esperarse, HOG solo no superó a LBP. HOG funciona bien cuando el objeto tiene una estructura geométrica definida, como la silueta de una persona [3]. Aquí, con imágenes de $28\times28$ y celdas de $7\times7$, cada imagen se describe con apenas 16 celdas, y los bordes de una lesión pigmentada son difusos y casi circulares en todas las clases, así que los histogramas de orientación se parecen mucho entre lesiones. En este dataset la diferencia entre clases está más en la textura interna y en el color que en la forma del borde.
+
+\subsection{Comportamiento de OvR y efecto del desbalance}
+El esquema OvR tuvo más dificultades justamente con las clases minoritarias. En prueba, el dermatofibroma (23 imágenes) y la lesión vascular (29) obtuvieron un F1 de solo 0.028, mientras que el nevus melanocítico, con 1341 imágenes, llegó a 0.74. OvR introduce un sesgo hacia las clases grandes: el clasificador binario del dermatofibroma ve 80 positivos contra 6927 negativos y, sin corrección, aprende a responder casi siempre que no. La ponderación balanceada corrige ese sesgo sin cambiar el algoritmo, y se nota en entrenamiento, donde el recall del dermatofibroma llegó a 0.88. Sin embargo, con un peso de 43.8 por imagen positiva el clasificador termina memorizando esas 80 imágenes, y en prueba su recall cae a 0.04 (1 de 23).
+
+Además, las siete probabilidades salen de modelos entrenados por separado y no están calibradas entre sí, de modo que el argmax favorece a los clasificadores que asignan probabilidades altas a muchas muestras. Por ejemplo, el modelo predijo 116 lesiones vasculares en prueba y solo acertó 2. Sin cambiar el algoritmo, el sesgo podría mitigarse ajustando en validación un umbral o un desplazamiento por clase antes del argmax, o aumentando las clases pequeñas con rotaciones y reflejos de sus propias imágenes.
+
+Este análisis también muestra por qué la exactitud global no sirve como criterio en este problema. Un modelo trivial que siempre responde ``nevus'' obtendría una exactitud de 0.669 en prueba, más que el 0.527 de nuestro clasificador, pero su F1 macro sería de 0.115 y su exactitud balanceada de 0.143, porque no detecta ninguna otra lesión.
+
+\subsection{De validación a prueba y sobreajuste}
+Los hiperparámetros elegidos en validación se mantuvieron razonablemente en prueba: el F1 macro bajó de 0.273 a 0.249 y la exactitud de 0.536 a 0.527. Es una caída pequeña, lo que indica que la selección no quedó ajustada a las particularidades del conjunto de validación. Sí hubo sobreajuste respecto al entrenamiento, donde el F1 macro fue de 0.463, casi el doble que en prueba. Con $\alpha=0.1$ y $\lambda=0.1$, el F1 macro de validación alcanzó su máximo en la época 400, mientras que el de entrenamiento siguió subiendo (de 0.463 a 0.538 con 3000 épocas).
+
+La regularización L2 casi no tuvo efecto (Tabla \ref{tab:lambda}): entre $\lambda=0.1$ y $\lambda=10$ el F1 macro de validación no cambió (0.273), y con $\lambda=100$ y $\lambda=1000$ bajó a 0.269 y 0.260. El sobreajuste se concentra en las clases pequeñas, donde 560 características son demasiadas para 80 o 99 ejemplos, y una penalización que no distingue entre clases no alcanza a corregirlo.
+
+\subsection{Elección de la métrica en un entorno clínico}
+Si este clasificador se desplegara en un entorno clínico real, priorizaríamos el recall del melanoma. Un melanoma clasificado como nevus es un falso negativo que puede retrasar el diagnóstico de un cáncer, mientras que un nevus marcado como melanoma solo lleva a una revisión adicional o a una biopsia. Con ese criterio el modelo actual no sería aceptable: en prueba detectó el 42.6\,\% de los melanomas y clasificó como nevus 50 de los 223 (22\,\%). La confusión más frecuente de la matriz fue la inversa, 159 nevus predichos como melanoma. Ambas son lesiones melanocíticas pigmentadas que a $28\times28$ y en escala de grises se ven muy parecidas, y los criterios que usan los dermatólogos para separarlas, como la asimetría, la variación de color o los bordes irregulares, se pierden casi por completo a esta resolución. El F1 macro sigue siendo útil para comparar modelos durante el desarrollo, pero no reemplaza un requisito mínimo de recall para el melanoma.
+
+\subsection{Limitaciones y trabajo futuro}
+La principal limitación es la conversión a escala de grises. Al promediar los canales se pierde el color, que en dermatoscopia es una de las pistas más importantes: las lesiones vasculares se reconocen por sus tonos rojos y violáceos, y el melanoma por la mezcla de marrón, negro, azul grisáceo y rojo. No parece casual que la lesión vascular, la clase que más depende del color, esté entre las de F1 más bajo (0.028). Creemos que el color habría ayudado, por ejemplo con histogramas por canal RGB o HSV concatenados a HOG + LBP. Otras limitaciones son la resolución de $28\times28$, que borra los detalles finos de la textura; el desbalance, que la ponderación corrige solo en parte; la falta de aumentación de datos, y el propio modelo lineal, que no puede capturar interacciones entre características.
+
+Como trabajo futuro proponemos añadir características de color, aumentar las clases minoritarias con rotaciones y reflejos, ajustar un umbral por clase en validación para priorizar el recall del melanoma y repetir el estudio con versiones de mayor resolución de DermaMNIST.
+
+\section{Conclusiones}
+La combinación HOG + LBP fue la representación con mejor desempeño, porque une la textura local que capta LBP con la información de bordes de HOG, y superó tanto a cada descriptor por separado como a los píxeles crudos. Con $\alpha=0.1$, 400 épocas y $\lambda=10$, el clasificador alcanzó en prueba una exactitud de 0.527, un F1 macro de 0.249 y una exactitud balanceada de 0.275. La combinación OvR + sigmoide es sencilla de implementar e interpretar, pero en este dominio queda limitada por el desbalance, por la falta de calibración entre los siete clasificadores y por la pérdida de color y resolución. También aprendimos que la exactitud global no sirve para evaluar un problema así, ya que un modelo que siempre predice nevus la supera sin detectar ninguna otra lesión.
+
+\begin{thebibliography}{00}
+\bibitem{yang} J. Yang, R. Shi, D. Wei, Z. Liu, L. Zhao, B. Ke, H. Pfister y B. Ni, ``MedMNIST v2 -- A large-scale lightweight benchmark for 2D and 3D biomedical image classification,'' \textit{Scientific Data}, vol. 10, no. 1, art. 41, 2023.
+\bibitem{tschandl} P. Tschandl, C. Rosendahl y H. Kittler, ``The HAM10000 dataset, a large collection of multi-source dermatoscopic images of common pigmented skin lesions,'' \textit{Scientific Data}, vol. 5, art. 180161, 2018.
+\bibitem{dalal} N. Dalal y B. Triggs, ``Histograms of oriented gradients for human detection,'' en \textit{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, San Diego, CA, EE. UU., 2005, pp. 886--893.
+\bibitem{ojala} T. Ojala, M. Pietikäinen y T. Mäenpää, ``Multiresolution gray-scale and rotation invariant texture classification with local binary patterns,'' \textit{IEEE Trans. Pattern Anal. Mach. Intell.}, vol. 24, no. 7, pp. 971--987, jul. 2002.
+\end{thebibliography}
+
+\end{document}

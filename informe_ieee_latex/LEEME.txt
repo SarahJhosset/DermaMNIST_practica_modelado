@@ -1,0 +1,17 @@
+INFORME IEEE - DermaMNIST
+=========================
+
+Contenido:
+- informe_ieee.tex: fuente LaTeX en clase IEEEtran conference.
+- figuras/: imágenes extraídas del PDF original para conservar las figuras y gráficos.
+
+Cómo compilar:
+1. Sube informe_ieee.tex y la carpeta figuras/ a un proyecto de Overleaf.
+2. Selecciona pdfLaTeX como compilador.
+3. Compila el proyecto.
+
+Nota:
+La fuente fue reconstruida a partir del PDF. Revisa especialmente los datos de tablas,
+la numeración de figuras/tablas y la ubicación de las imágenes tras compilar. El
+documento original contenía algunas inconsistencias de numeración y el formato IEEE
+reordena automáticamente los elementos flotantes.

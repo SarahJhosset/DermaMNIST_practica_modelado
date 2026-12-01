@@ -1,0 +1,4 @@
+Comprobar que esta primera parte funciona
+Guarda el archivo y ejecuta en la terminal de VS Code:
+pip install numpy matplotlib medmnist
+python script_unificado.py
